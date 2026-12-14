@@ -2,25 +2,29 @@
 
 **PixelForge** is a modular, AI-powered product image standardization engine and modern bilingual Web Studio (**English LTR / Persian RTL**).
 
-It takes raw product photos in virtually any format (including **iPhone HEIC/HEIF**, JPG, PNG, WebP, AVIF, TIFF, BMP, and GIF), automatically detects and isolates the subject with AI, centers it inside a standardized square canvas, applies optional edge refinement, lighting-aware smart shadows, and vector SVG watermarks, and exports optimized images via either a **CLI** or a **FastAPI + React Web UI**.
+It takes raw product photos in virtually any format (including **iPhone HEIC/HEIF**, JPG, PNG, WebP, AVIF, TIFF, BMP, and GIF), automatically detects and isolates the subject with AI, frames or smart-crops it inside a standardized square or custom rectangular canvas, applies optional manual pre-cropping, edge refinement, lighting-aware smart shadows, and vector SVG watermarks, and exports optimized images via either a **CLI** or a **FastAPI + React Web UI**.
 
 ---
 
 ## Features
 
 - **Universal Image Input:** Supports `HEIC`, `HEIF`, `JPG`, `PNG`, `WebP`, `AVIF`, `TIFF`, `BMP`, and `GIF` with automatic EXIF orientation correction.
-- **Standardized Framing:** Outputs clean square canvases (default `1280×1280`, configurable `64–4096 px`) with automatic subject centering and configurable margins.
+- **Flexible Square & Rectangular Dimensions:** Export standard square sizes (`800`, `1024`, `1280`, `2048`), popular aspect ratios (`4:5` `1080×1350`, `9:16` `1080×1920`, `16:9` `1920×1080`, `4:3` `1200×900`), or any custom `Width × Height` (`64–4096 px`) with 1-click width/height swap.
+- **Framing, Smart Crop & Manual Pre-Crop:**
+  - **Margin Ratio (`Contain`):** Fits the entire subject cleanly with configurable surrounding breathing room.
+  - **Smart Crop (`Cover`) + Zoom (`0.5× – 2.5×`):** Fills rectangular canvases edge-to-edge with zero empty bars while keeping the AI-detected subject centered.
+  - **Interactive Manual Pre-Crop:** Draw, move, or resize a normalized crop box on the original image (supports `Enter` or double-click to apply and `Esc` to cancel) so AI segmentation or framing focuses strictly on the chosen product region.
 - **AI Background Removal & Subject Framing:**
   - Remove background onto a solid color or transparent canvas (`PNG` / `WebP`).
-  - Or preserve the original background while automatically centering the subject.
+  - Or preserve the original background while automatically centering the subject (or honoring your exact manual crop box).
   - Supports multiple `rembg` ONNX models (`u2netp`, `silueta`, `u2net`, `isnet-general-use`, `birefnet-general`).
 - **Edge Refinement:** Fine-tune mask thickness (`offset` to trim halos) and edge feathering/sharpening (`softness`).
 - **Smart Lighting-Aware Shadows:** Detects subject lighting direction automatically and generates realistic contact + ambient or drop shadows.
-- **Vector SVG Watermarking:** Upload any custom `.svg` logo (or pass an SVG file path via CLI) and render it crisply in `corner`, `fullscreen`, or rotated `tiled` modes with exact alpha compositing and opacity control.
+- **Vector SVG Watermarking:** Upload any custom `.svg` logo (or pass `--watermark-svg` via CLI) and render it crisply in `corner`, `fullscreen`, or rotated `tiled` modes with exact alpha compositing and opacity control.
 - **PixelForge Studio (Web UI):**
   - **Bilingual Interface:** Instant toggle between **English (LTR)** and **Persian (RTL)**.
-  - **Fast Live Preview:** Caches the raw AI segmentation mask per session so tweaking margins, edges, shadows, colors, or watermarks updates in milliseconds without re-running AI inference.
-  - **Interactive Before/After Comparison Slider:** Works even for uploaded iPhone `.heic` files.
+  - **Fast Live Preview:** Caches the raw AI segmentation mask per session (keyed by model & manual crop box) so tweaking dimensions, margins, Smart Crop, zoom, edges, shadows, colors, or watermarks updates in milliseconds without re-running AI inference.
+  - **Aspect-Accurate Canvas & Before/After Comparison Slider:** Works seamlessly across square, portrait, and landscape outputs — even for uploaded iPhone `.heic` files.
   - **Preset Manager:** Includes built-in presets and lets you save/delete custom JSON presets.
   - **Batch Processing Queue:** Upload multiple images at once, monitor live progress via Server-Sent Events (**SSE**), and download all outputs as a single **ZIP** archive.
 - **Modular Core Engine:** Clean separation between `pixelforge` (core library + CLI), `backend` (FastAPI REST/SSE API), and `frontend` (React + Vite + TypeScript + Tailwind CSS).
@@ -37,6 +41,7 @@ PixelForge/
 │   ├── batch.py                # Batch runner with progress callbacks & filename collision handling
 │   ├── cli.py                  # Command-line interface
 │   ├── config.py               # Typed, validated, JSON-serializable PipelineConfig
+│   ├── crop.py                 # Manual pre-crop, Smart Crop (Contain/Cover) & Zoom calculations
 │   ├── framing.py              # Subject scaling, centering & canvas composition
 │   ├── io_utils.py             # Image decoding (EXIF/HEIC) & encoding (fast preview / export)
 │   ├── pipeline.py             # ImageProcessor orchestrator with cached-mask support
@@ -53,7 +58,7 @@ PixelForge/
 ├── frontend/                   # React + Vite + TypeScript + Tailwind CSS v4 Web Studio
 │   ├── src/
 │   │   ├── api/                # Typed API & SSE client
-│   │   ├── components/         # BeforeAfterSlider, ControlPanel, PresetSidebar, BatchView
+│   │   ├── components/         # BeforeAfterSlider, ManualCropper, ControlPanel, PresetSidebar, BatchView
 │   │   ├── i18n/               # English (LTR) & Persian (RTL) translations
 │   │   └── types/              # Shared TypeScript config & telemetry types
 │   ├── package.json
@@ -205,8 +210,11 @@ pixelforge --dump-default-config config.json
 # Process all supported images in input_images/ -> output_1280/
 pixelforge -i input_images -o output_1280 -c config.json
 
-# Quick flag overrides
-pixelforge -i input_images -o output_1280 --model silueta --shadow --size 1280 --format webp
+# Square output with shadow & custom SVG watermark
+pixelforge -i input_images -o output_1280 --model silueta --shadow --size 1280 --watermark-svg logo.svg
+
+# Custom rectangular dimensions (e.g. 4:5 Instagram portrait)
+pixelforge -i input_images -o output_ig --width 1080 --height 1350 --format webp
 
 # Or run as a Python module
 python -m pixelforge -i input_images -o output_1280
@@ -222,6 +230,8 @@ Both the CLI (`-c config.json`) and the Backend REST API share the exact same `P
 {
   "output": {
     "target_size": 1280,
+    "target_width": 1280,
+    "target_height": 1280,
     "margin_ratio": 0.1,
     "remove_background": true,
     "transparent_bg": false,
@@ -230,6 +240,11 @@ Both the CLI (`-c config.json`) and the Backend REST API share the exact same `P
     "webp_quality": 90,
     "webp_lossless": false,
     "jpeg_quality": 95
+  },
+  "crop": {
+    "fit_mode": "contain",
+    "zoom": 1.0,
+    "manual_box": null
   },
   "edge": {
     "offset": -2,
@@ -276,7 +291,7 @@ Both the CLI (`-c config.json`) and the Backend REST API share the exact same `P
 | `GET` | `/api/default-config` | Retrieve the default `PipelineConfig` JSON |
 | `POST` | `/api/studio/upload` | Upload an image (HEIC/JPG/PNG/WebP/etc.) and open a Studio session |
 | `GET` | `/api/studio/{session_id}/original` | Fetch browser-compatible WebP of the original uploaded image |
-| `POST` | `/api/studio/{session_id}/preview` | Render fast live preview (reuses cached AI mask when model unchanged) |
+| `POST` | `/api/studio/{session_id}/preview` | Render fast live preview (reuses cached AI mask when model & manual crop are unchanged) |
 | `POST` | `/api/studio/{session_id}/export` | Export full-resolution image in the configured format & quality |
 | `DELETE` | `/api/studio/{session_id}` | Release session image & cached mask from memory |
 | `POST` | `/api/batch/jobs` | Upload multiple images + config JSON to start a background batch job |
@@ -294,11 +309,11 @@ Both the CLI (`-c config.json`) and the Backend REST API share the exact same `P
 - **Process gets `Killed` (Out of Memory / OOM):**
   - Switch to a lighter model (`silueta` or `u2netp`) instead of `birefnet-general`.
   - Keep `use_alpha_matting` disabled on low-RAM machines.
-  - Launch Uvicorn in Single-Server Mode with `MALLOC_ARENA_MAX=2 OMP_NUM_THREADS=2 PIXELFORGE_ORT_THREADS=2`.
+  - Launch Uvicorn in Single-Server Mode with `MALLOC_ARENA_MAX=2 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 PIXELFORGE_ORT_THREADS=2`.
 - **`[Errno 98] Address already in use`:**
   Change `--port 8001` to another free port (and update `VITE_API_TARGET` if using Vite dev mode).
 - **Watermark does not appear:**
-  No default watermark is bundled. Enable Watermark and upload an `.svg` file in the Web UI (or set `watermark.svg_path` in `config.json` for CLI usage).
+  No default watermark is bundled. Enable Watermark and upload an `.svg` file in the Web UI (or pass `--watermark-svg` / set `watermark.svg_path` in `config.json` for CLI usage).
 
 ---
 

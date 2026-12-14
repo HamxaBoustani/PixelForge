@@ -26,14 +26,19 @@ MIME_TYPES = {
 
 
 def _make_preview_config(config: PipelineConfig) -> PipelineConfig:
-    """مقیاس هوشمند تنظیمات به 768px برای پیش‌نمایش بسیار سریع با ظاهر یکسان با خروجی نهایی"""
-    target = config.output.target_size
-    if target <= PREVIEW_MAX_SIZE:
+    """مقیاس هوشمند ابعاد مستطیلی/مربعی به حداکثر 768px با حفظ دقیق نسبت تصویر"""
+    w, h = config.output.canvas_size
+    max_dim = max(w, h)
+    if max_dim <= PREVIEW_MAX_SIZE:
         return config
 
-    ratio = PREVIEW_MAX_SIZE / target
+    ratio = PREVIEW_MAX_SIZE / max_dim
     data = config.to_dict()
-    data["output"]["target_size"] = PREVIEW_MAX_SIZE
+    pw = max(64, int(round(w * ratio)))
+    ph = max(64, int(round(h * ratio)))
+    data["output"]["target_width"] = pw
+    data["output"]["target_height"] = ph
+    data["output"]["target_size"] = max(pw, ph)
     data["shadow"]["blur"] = max(0, int(round(config.shadow.blur * ratio)))
     data["shadow"]["distance"] = int(round(config.shadow.distance * ratio))
     data["watermark"]["margin"] = max(0, int(round(config.watermark.margin * ratio)))
@@ -81,14 +86,21 @@ def _render_session(session_id: str, config_schema: PipelineConfigSchema, is_pre
 
     # قفل روی جلسه تا در حرکت سریع اسلایدرها، دو استخراج ماسک هم‌زمان اجرا نشود
     with session.render_lock:
-        cached_mask = studio_store.get_mask(session_id, render_config.model)
+        cached_mask = studio_store.get_mask(
+            session_id, render_config.model, render_config.crop.manual_box
+        )
         result = processor.process_image(
             img=session.image,
             config=render_config,
             precomputed_mask=cached_mask,
         )
         if cached_mask is None:
-            studio_store.set_mask(session_id, render_config.model, result.raw_mask)
+            studio_store.set_mask(
+                session_id,
+                render_config.model,
+                result.raw_mask,
+                render_config.crop.manual_box,
+            )
 
     encoded, actual_ext = encode_image(result.image, render_config.output, fast=is_preview)
     reported_ext = full_config.output.effective_format()

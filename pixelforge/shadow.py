@@ -36,10 +36,11 @@ def create_smart_shadow_layer(
     subject_resized: Image.Image,
     paste_x: int,
     paste_y: int,
-    target_size: int,
+    canvas_size: tuple[int, int],
     shadow_config: ShadowConfig,
 ) -> tuple[Image.Image, float]:
-    """ساخت سایه هوشمند متناسب با پایه سوژه و جهت نور. خروجی: (لایه سایه RGBA، مقدار shift نور)"""
+    """ساخت سایه هوشمند متناسب با پایه سوژه، جهت نور و ابعاد کادر"""
+    canvas_w, canvas_h = canvas_size
     new_w, new_h = subject_resized.size
     sub_alpha = np.asarray(subject_resized.getchannel("A"), dtype=np.float32) / 255.0
 
@@ -62,13 +63,13 @@ def create_smart_shadow_layer(
     style = "drop" if pos == "behind" else shadow_config.style
 
     # ۱. سایه تماس دقیقاً زیر پایه واقعی سوژه
-    contact_canvas = Image.new("L", (target_size, target_size), 0)
+    contact_canvas = Image.new("L", (canvas_w, canvas_h), 0)
     if style in {"auto", "ground"}:
         band_h = max(4, min(new_h, int(round(new_h * 0.14))))
         weights = np.linspace(0.0, 1.0, band_h, dtype=np.float32) ** 2
         footprint_1d = (sub_alpha[-band_h:, :] * weights[:, None]).max(axis=0)
 
-        contact_h = max(14, int(round(target_size * 0.025)))
+        contact_h = max(14, int(round(canvas_h * 0.025)))
         v_profile = np.sin(np.linspace(0.0, np.pi, contact_h, dtype=np.float32)) ** 1.5
         contact_2d = v_profile[:, None] * footprint_1d[None, :] * shadow_config.opacity
 
@@ -82,7 +83,7 @@ def create_smart_shadow_layer(
             )
 
     # ۲. سایه محیطی نرم متمایل به جهت نور
-    ambient_canvas = Image.new("L", (target_size, target_size), 0)
+    ambient_canvas = Image.new("L", (canvas_w, canvas_h), 0)
     if style in {"auto", "drop"}:
         ambient_strength = (shadow_config.opacity * 0.60) if style == "auto" else shadow_config.opacity
         ambient_img = Image.fromarray(
@@ -103,6 +104,6 @@ def create_smart_shadow_layer(
         a_arr = np.asarray(ambient_canvas, dtype=np.float32)
         final_mask = Image.fromarray(np.clip(c_arr + a_arr * 0.70, 0, 255).astype(np.uint8), mode="L")
 
-    shadow_layer = Image.new("RGBA", (target_size, target_size), (*shadow_config.color, 0))
+    shadow_layer = Image.new("RGBA", (canvas_w, canvas_h), (*shadow_config.color, 0))
     shadow_layer.putalpha(final_mask)
     return shadow_layer, detected_shift_x

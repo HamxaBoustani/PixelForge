@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import gc
 import io
 import threading
 import time
@@ -9,9 +8,10 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from PIL import Image
 
-from pixelforge.config import ModelConfig
+from pixelforge.config import ModelConfig, NormalizedBox
+from pixelforge.segmentation import trim_memory
 
-MaskCacheKey = tuple[str, bool, int]
+MaskCacheKey = tuple[str, bool, int, NormalizedBox | None]
 
 
 @dataclass
@@ -28,7 +28,7 @@ class StudioSession:
 
 
 class StudioSessionStore:
-    """نگهداری کم‌مصرف و LRU برای تصاویر استودیو و ماسک‌های AI آن‌ها"""
+    """نگهداری کم‌مصرف و LRU برای تصاویر استودیو و ماسک‌های AI (همگام با کراپ دستی)"""
 
     def __init__(self, max_sessions: int = 4, max_working_dim: int = 2048) -> None:
         self._max_sessions = max(1, max_sessions)
@@ -37,11 +37,15 @@ class StudioSessionStore:
         self._lock = threading.Lock()
 
     @staticmethod
-    def mask_key(model_config: ModelConfig) -> MaskCacheKey:
+    def mask_key(
+        model_config: ModelConfig,
+        manual_box: NormalizedBox | None = None,
+    ) -> MaskCacheKey:
         return (
             model_config.name,
             model_config.use_alpha_matting,
             model_config.alpha_matting_erode_size,
+            manual_box,
         )
 
     def create(self, filename: str, image: Image.Image) -> StudioSession:
@@ -49,7 +53,10 @@ class StudioSessionStore:
         work_img = image
         if self._max_working_dim > 0 and max(orig_w, orig_h) > self._max_working_dim:
             work_img = image.copy()
-            work_img.thumbnail((self._max_working_dim, self._max_working_dim), Image.Resampling.LANCZOS)
+            work_img.thumbnail(
+                (self._max_working_dim, self._max_working_dim),
+                Image.Resampling.LANCZOS,
+            )
 
         session_id = uuid.uuid4().hex
         session = StudioSession(
@@ -67,7 +74,7 @@ class StudioSessionStore:
                 self._sessions.popitem(last=False)
                 evicted = True
         if evicted:
-            gc.collect()
+            trim_memory()
         return session
 
     def get(self, session_id: str) -> StudioSession | None:
@@ -77,16 +84,27 @@ class StudioSessionStore:
                 self._sessions.move_to_end(session_id)
             return session
 
-    def get_mask(self, session_id: str, model_config: ModelConfig) -> Image.Image | None:
-        key = self.mask_key(model_config)
+    def get_mask(
+        self,
+        session_id: str,
+        model_config: ModelConfig,
+        manual_box: NormalizedBox | None = None,
+    ) -> Image.Image | None:
+        key = self.mask_key(model_config, manual_box)
         with self._lock:
             session = self._sessions.get(session_id)
             if session is None:
                 return None
             return session.mask_cache.get(key)
 
-    def set_mask(self, session_id: str, model_config: ModelConfig, mask: Image.Image) -> None:
-        key = self.mask_key(model_config)
+    def set_mask(
+        self,
+        session_id: str,
+        model_config: ModelConfig,
+        mask: Image.Image,
+        manual_box: NormalizedBox | None = None,
+    ) -> None:
+        key = self.mask_key(model_config, manual_box)
         with self._lock:
             session = self._sessions.get(session_id)
             if session is not None:
@@ -117,5 +135,5 @@ class StudioSessionStore:
         with self._lock:
             removed = self._sessions.pop(session_id, None) is not None
         if removed:
-            gc.collect()
+            trim_memory()
         return removed

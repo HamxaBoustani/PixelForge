@@ -16,12 +16,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-i", "--input", type=Path, default=Path("input_images"), help="پوشه تصاویر ورودی")
     parser.add_argument("-o", "--output", type=Path, default=Path("output_1280"), help="پوشه ذخیره خروجی‌ها")
     parser.add_argument("-c", "--config", type=Path, default=None, help="مسیر فایل تنظیمات JSON")
-    parser.add_argument("--size", type=int, default=None, help="ابعاد خروجی (پیکسل)")
+    parser.add_argument("--size", type=int, default=None, help="ابعاد مربعی خروجی (پیکسل)")
+    parser.add_argument("--width", type=int, default=None, help="عرض خروجی (پیکسل)")
+    parser.add_argument("--height", type=int, default=None, help="ارتفاع خروجی (پیکسل)")
     parser.add_argument("--format", choices=["webp", "png", "jpg", "jpeg"], default=None, help="فرمت خروجی")
-    parser.add_argument("--model", type=str, default=None, help="نام مدل هوش مصنوعی (مثلاً u2net یا birefnet-general)")
+    parser.add_argument("--model", type=str, default=None, help="نام مدل هوش مصنوعی (مثلاً silueta یا u2net)")
     parser.add_argument("--no-bg-remove", action="store_true", help="حفظ پس‌زمینه اصلی و صرفاً مرکزچینی سوژه")
     parser.add_argument("--transparent", action="store_true", help="خروجی با پس‌زمینه شفاف")
     parser.add_argument("--shadow", action="store_true", help="فعال‌سازی سایه هوشمند")
+    parser.add_argument("--watermark-svg", type=Path, default=None, help="مسیر فایل SVG واترمارک")
     parser.add_argument("--no-watermark", action="store_true", help="غیرفعال‌سازی واترمارک")
     parser.add_argument("--dump-default-config", type=Path, default=None, help="ذخیره فایل کانفیگ پیش‌فرض JSON و خروج")
     return parser
@@ -47,7 +50,12 @@ def main(argv: list[str] | None = None) -> int:
     config = PipelineConfig.from_json_file(args.config) if args.config else PipelineConfig()
 
     if args.size is not None:
-        config.output.target_size = args.size
+        config.output.target_width = args.size
+        config.output.target_height = args.size
+    if args.width is not None:
+        config.output.target_width = args.width
+    if args.height is not None:
+        config.output.target_height = args.height
     if args.format is not None:
         config.output.output_format = args.format
     if args.model is not None:
@@ -58,6 +66,9 @@ def main(argv: list[str] | None = None) -> int:
         config.output.transparent_bg = True
     if args.shadow:
         config.shadow.enabled = True
+    if args.watermark_svg is not None:
+        config.watermark.svg_path = str(args.watermark_svg)
+        config.watermark.enabled = True
     if args.no_watermark:
         config.watermark.enabled = False
 

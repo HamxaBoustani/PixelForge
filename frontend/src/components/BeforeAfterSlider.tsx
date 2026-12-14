@@ -5,6 +5,7 @@ interface Props {
   afterUrl: string;
   beforeLabel: string;
   afterLabel: string;
+  aspectRatio?: number;
 }
 
 export const BeforeAfterSlider: React.FC<Props> = ({
@@ -12,6 +13,7 @@ export const BeforeAfterSlider: React.FC<Props> = ({
   afterUrl,
   beforeLabel,
   afterLabel,
+  aspectRatio = 1,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(50);
@@ -24,11 +26,17 @@ export const BeforeAfterSlider: React.FC<Props> = ({
     setPos(Math.max(0, Math.min(100, pct)));
   };
 
+  const sizeClass =
+    aspectRatio >= 1
+      ? 'w-full max-w-[640px]'
+      : 'h-[540px] max-h-[65vh] w-auto max-w-full';
+
   return (
     <div
       ref={containerRef}
       dir="ltr"
-      className="relative aspect-square w-full max-w-[620px] select-none overflow-hidden rounded-2xl border border-zinc-800 checkerboard shadow-2xl cursor-ew-resize"
+      style={{ aspectRatio: String(aspectRatio) }}
+      className={`relative ${sizeClass} select-none overflow-hidden rounded-2xl border border-zinc-800 checkerboard shadow-2xl cursor-ew-resize`}
       onPointerDown={(e) => {
         setDragging(true);
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -56,7 +64,7 @@ export const BeforeAfterSlider: React.FC<Props> = ({
           src={beforeUrl}
           alt={beforeLabel}
           draggable={false}
-          className="h-full w-full object-contain bg-zinc-900"
+          className="h-full w-full bg-zinc-900 object-contain"
         />
       </div>
 
@@ -65,7 +73,7 @@ export const BeforeAfterSlider: React.FC<Props> = ({
         className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-indigo-400 shadow-[0_0_12px_rgba(99,102,241,0.9)]"
         style={{ left: `${pos}%` }}
       >
-        <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full border-2 border-indigo-400 bg-zinc-950/90 text-xs font-bold text-indigo-300 shadow-lg">
+        <div className="absolute top-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-indigo-400 bg-zinc-950/90 text-xs font-bold text-indigo-300 shadow-lg">
           ⇄
         </div>
       </div>

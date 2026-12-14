@@ -32,7 +32,7 @@ def get_svg_dimensions(svg_text: str) -> tuple[float, float]:
 
 
 def resolve_svg_content(config: WatermarkConfig) -> str | None:
-    """فقط از SVG آپلودشده (یا مسیر فایل تعیین‌شده در CLI) استفاده می‌کند؛ بدون واترمارک پیش‌فرض"""
+    """فقط از SVG آپلودشده (یا فایل تعیین‌شده در CLI) استفاده می‌کند؛ بدون واترمارک پیش‌فرض"""
     if config.svg_content and config.svg_content.strip():
         return config.svg_content
     if config.svg_path:
@@ -43,6 +43,7 @@ def resolve_svg_content(config: WatermarkConfig) -> str | None:
 
 
 def render_svg_to_rgba(svg_text: str, width: int, height: int, opacity: float) -> Image.Image:
+    """تبدیل SVG به تصویر RGBA با کیفیت برداری دقیق و اعمال اپسیتی"""
     png_bytes = bytes(resvg_py.svg_to_bytes(svg_string=svg_text, width=width, height=height))
     wm = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
 
@@ -56,6 +57,7 @@ def render_svg_to_rgba(svg_text: str, width: int, height: int, opacity: float) -
 
 
 def _alpha_paste(canvas: Image.Image, overlay: Image.Image, x: int, y: int) -> None:
+    """ترکیب دقیق Alpha با پشتیبانی از مختصات منفی یا خارج از کادر"""
     cw, ch = canvas.size
     ow, oh = overlay.size
 
@@ -86,23 +88,28 @@ class WatermarkRenderer:
         self._cache: OrderedDict[tuple, Image.Image] = OrderedDict()
         self._lock = threading.Lock()
 
-    def _build_layer(self, svg_text: str, target_size: int, config: WatermarkConfig) -> Image.Image:
+    def _build_layer(
+        self, svg_text: str, canvas_size: tuple[int, int], config: WatermarkConfig
+    ) -> Image.Image:
+        canvas_w, canvas_h = canvas_size
+        ref_size = min(canvas_w, canvas_h)
         vb_w, vb_h = get_svg_dimensions(svg_text)
-        layer = Image.new("RGBA", (target_size, target_size), (0, 0, 0, 0))
+        layer = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
         mode = config.mode
 
         if mode == "fullscreen":
-            max_box = max(32, int(round(target_size * config.fullscreen_scale)))
-            scale = min(max_box / vb_w, max_box / vb_h)
+            max_box_w = max(32, int(round(canvas_w * config.fullscreen_scale)))
+            max_box_h = max(32, int(round(canvas_h * config.fullscreen_scale)))
+            scale = min(max_box_w / vb_w, max_box_h / vb_h)
             w = max(16, int(round(vb_w * scale)))
             h = max(16, int(round(vb_h * scale)))
             wm = render_svg_to_rgba(svg_text, w, h, config.opacity)
-            x = (target_size - wm.width) // 2
-            y = (target_size - wm.height) // 2
+            x = (canvas_w - wm.width) // 2
+            y = (canvas_h - wm.height) // 2
             _alpha_paste(layer, wm, x, y)
 
         elif mode == "tiled":
-            tile_w = max(24, int(round(target_size * config.tile_scale)))
+            tile_w = max(24, int(round(ref_size * config.tile_scale)))
             tile_h = max(24, int(round(tile_w * vb_h / vb_w)))
             wm = render_svg_to_rgba(svg_text, tile_w, tile_h, config.opacity)
             if config.tile_angle != 0:
@@ -113,30 +120,32 @@ class WatermarkRenderer:
             step_x = wm.width + gap_x
             step_y = wm.height + gap_y
 
-            for row_idx, y in enumerate(range(-wm.height // 2, target_size, step_y)):
+            for row_idx, y in enumerate(range(-wm.height // 2, canvas_h, step_y)):
                 row_offset = (step_x // 2) if (row_idx % 2 == 1) else 0
-                for x in range(-wm.width + row_offset, target_size, step_x):
+                for x in range(-wm.width + row_offset, canvas_w, step_x):
                     _alpha_paste(layer, wm, x, y)
 
         else:  # "corner"
-            w = max(16, int(round(target_size * config.corner_scale)))
+            w = max(16, int(round(ref_size * config.corner_scale)))
             h = max(16, int(round(w * vb_h / vb_w)))
             wm = render_svg_to_rgba(svg_text, w, h, config.opacity)
             m = config.margin
 
             positions = {
-                "bottom-right": (target_size - wm.width - m, target_size - wm.height - m),
-                "bottom-left": (m, target_size - wm.height - m),
-                "top-right": (target_size - wm.width - m, m),
+                "bottom-right": (canvas_w - wm.width - m, canvas_h - wm.height - m),
+                "bottom-left": (m, canvas_h - wm.height - m),
+                "top-right": (canvas_w - wm.width - m, m),
                 "top-left": (m, m),
-                "center": ((target_size - wm.width) // 2, (target_size - wm.height) // 2),
+                "center": ((canvas_w - wm.width) // 2, (canvas_h - wm.height) // 2),
             }
             x, y = positions.get(config.corner, positions["bottom-right"])
             _alpha_paste(layer, wm, x, y)
 
         return layer
 
-    def get_layer(self, target_size: int, config: WatermarkConfig) -> Image.Image | None:
+    def get_layer(
+        self, canvas_size: tuple[int, int], config: WatermarkConfig
+    ) -> Image.Image | None:
         svg_text = resolve_svg_content(config)
         if svg_text is None:
             return None
@@ -144,7 +153,7 @@ class WatermarkRenderer:
         svg_hash = hashlib.sha256(svg_text.encode("utf-8")).hexdigest()
         cache_key = (
             svg_hash,
-            target_size,
+            canvas_size,
             config.mode,
             round(config.opacity, 4),
             config.corner,
@@ -161,7 +170,7 @@ class WatermarkRenderer:
                 self._cache.move_to_end(cache_key)
                 return cached
 
-        layer = self._build_layer(svg_text, target_size, config)
+        layer = self._build_layer(svg_text, canvas_size, config)
 
         with self._lock:
             self._cache[cache_key] = layer
@@ -171,10 +180,12 @@ class WatermarkRenderer:
 
         return layer
 
-    def apply(self, img: Image.Image, target_size: int, config: WatermarkConfig) -> Image.Image:
+    def apply(
+        self, img: Image.Image, canvas_size: tuple[int, int], config: WatermarkConfig
+    ) -> Image.Image:
         if not config.enabled or config.opacity <= 0.0:
             return img
-        layer = self.get_layer(target_size, config)
+        layer = self.get_layer(canvas_size, config)
         if layer is None:
             return img
         orig_mode = img.mode

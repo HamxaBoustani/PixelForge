@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 RGBColor = tuple[int, int, int]
 OutputFormat = Literal["webp", "jpg", "jpeg", "png"]
+FitMode = Literal["contain", "cover"]
+NormalizedBox = tuple[float, float, float, float]
 ShadowStyle = Literal["auto", "ground", "drop"]
 ShadowPosition = Literal["auto", "bottom", "bottom-right", "bottom-left", "behind"]
 WatermarkMode = Literal["corner", "fullscreen", "tiled"]
@@ -26,6 +28,8 @@ def _normalize_rgb(value: Any, default: RGBColor) -> RGBColor:
 @dataclass
 class OutputConfig:
     target_size: int = 1280
+    target_width: int | None = None
+    target_height: int | None = None
     margin_ratio: float = 0.10
     remove_background: bool = True
     transparent_bg: bool = False
@@ -38,8 +42,17 @@ class OutputConfig:
     def __post_init__(self) -> None:
         self.bg_color = _normalize_rgb(self.bg_color, (255, 255, 255))
         self.output_format = self.output_format.lower().strip()  # type: ignore[assignment]
-        if self.target_size < 64:
-            raise ValueError("target_size باید حداقل 64 پیکسل باشد.")
+
+        if self.target_width is None:
+            self.target_width = self.target_size
+        if self.target_height is None:
+            self.target_height = self.target_size
+        self.target_size = max(self.target_width, self.target_height)
+
+        if self.target_width < 64 or self.target_height < 64:
+            raise ValueError("عرض و ارتفاع خروجی باید حداقل 64 پیکسل باشند.")
+        if self.target_width > 4096 or self.target_height > 4096:
+            raise ValueError("عرض و ارتفاع خروجی نمی‌توانند بیشتر از 4096 پیکسل باشند.")
         if not (0.0 <= self.margin_ratio < 0.45):
             raise ValueError("margin_ratio باید بین 0.0 و 0.45 باشد.")
         if self.output_format not in {"webp", "jpg", "jpeg", "png"}:
@@ -49,11 +62,39 @@ class OutputConfig:
         if not (1 <= self.jpeg_quality <= 100):
             raise ValueError("jpeg_quality باید بین 1 تا 100 باشد.")
 
+    @property
+    def canvas_size(self) -> tuple[int, int]:
+        return (
+            int(self.target_width or self.target_size),
+            int(self.target_height or self.target_size),
+        )
+
     def effective_format(self) -> str:
         """در حالت پس‌زمینه شفاف، فرمت jpg/jpeg به‌طور خودکار به webp تبدیل می‌شود."""
         if self.remove_background and self.transparent_bg and self.output_format in {"jpg", "jpeg"}:
             return "webp"
         return self.output_format
+
+
+@dataclass
+class CropConfig:
+    fit_mode: FitMode = "contain"
+    zoom: float = 1.0
+    manual_box: NormalizedBox | None = None
+
+    def __post_init__(self) -> None:
+        self.fit_mode = self.fit_mode.lower().strip()  # type: ignore[assignment]
+        if self.fit_mode not in {"contain", "cover"}:
+            raise ValueError(f"crop.fit_mode نامعتبر است: {self.fit_mode}")
+        if not (0.5 <= self.zoom <= 2.5):
+            raise ValueError("crop.zoom باید بین 0.5 و 2.5 باشد.")
+        if self.manual_box is not None:
+            if not isinstance(self.manual_box, (list, tuple)) or len(self.manual_box) != 4:
+                raise ValueError("crop.manual_box باید شامل ۴ عدد [x1, y1, x2, y2] بین 0 و 1 باشد.")
+            x1, y1, x2, y2 = (max(0.0, min(1.0, float(v))) for v in self.manual_box)
+            if x2 <= x1 or y2 <= y1:
+                raise ValueError("مختصات crop.manual_box نامعتبر است.")
+            self.manual_box = (round(x1, 4), round(y1, 4), round(x2, 4), round(y2, 4))
 
 
 @dataclass
@@ -94,11 +135,11 @@ class ShadowConfig:
 
 @dataclass
 class WatermarkConfig:
-    enabled: bool = True
+    enabled: bool = False
     svg_path: str | None = None
     svg_content: str | None = None
     mode: WatermarkMode = "tiled"
-    opacity: float = 0.05
+    opacity: float = 0.15
     corner: WatermarkCorner = "bottom-right"
     corner_scale: float = 0.16
     margin: int = 40
@@ -140,6 +181,7 @@ class ModelConfig:
 @dataclass
 class PipelineConfig:
     output: OutputConfig = field(default_factory=OutputConfig)
+    crop: CropConfig = field(default_factory=CropConfig)
     edge: EdgeConfig = field(default_factory=EdgeConfig)
     shadow: ShadowConfig = field(default_factory=ShadowConfig)
     watermark: WatermarkConfig = field(default_factory=WatermarkConfig)
@@ -152,6 +194,7 @@ class PipelineConfig:
     def from_dict(cls, data: dict[str, Any]) -> PipelineConfig:
         return cls(
             output=OutputConfig(**data.get("output", {})),
+            crop=CropConfig(**data.get("crop", {})),
             edge=EdgeConfig(**data.get("edge", {})),
             shadow=ShadowConfig(**data.get("shadow", {})),
             watermark=WatermarkConfig(**data.get("watermark", {})),

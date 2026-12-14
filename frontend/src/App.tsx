@@ -22,10 +22,12 @@ import {
 import { BatchView } from './components/BatchView';
 import { BeforeAfterSlider } from './components/BeforeAfterSlider';
 import { ControlPanel } from './components/ControlPanel';
+import { ManualCropper } from './components/ManualCropper';
 import { PresetSidebar } from './components/PresetSidebar';
 import { translations, type Lang } from './i18n/translations';
 import {
   DEFAULT_CONFIG,
+  normalizeConfig,
   type ModelInfo,
   type PipelineConfig,
   type PresetItem,
@@ -34,7 +36,7 @@ import {
 } from './types/config';
 
 type AppMode = 'studio' | 'batch';
-type CanvasView = 'result' | 'split' | 'original';
+type CanvasView = 'result' | 'split' | 'original' | 'crop';
 
 export function App() {
   const [lang, setLang] = useState<Lang>('fa');
@@ -59,6 +61,14 @@ export function App() {
   const previewUrlRef = useRef<string | null>(null);
   const t = translations[lang];
 
+  const outW = config.output.target_width || config.output.target_size;
+  const outH = config.output.target_height || config.output.target_size;
+  const aspectRatio = outW / outH;
+  const canvasSizeClass =
+    aspectRatio >= 1
+      ? 'w-full max-w-[640px]'
+      : 'h-[540px] max-h-[65vh] w-auto max-w-full';
+
   // همگام‌سازی جهت RTL/LTR روی سند HTML
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -81,7 +91,7 @@ export function App() {
     init();
   }, []);
 
-  // رندر زنده با Debounce + AbortController (بدون فشار اضافی روی Backend)
+  // رندر زنده با Debounce + AbortController
   useEffect(() => {
     if (!session) return;
 
@@ -107,7 +117,7 @@ export function App() {
       } finally {
         if (!controller.signal.aborted) setRendering(false);
       }
-    }, 160);
+    }, 220);
 
     return () => {
       window.clearTimeout(timer);
@@ -130,6 +140,11 @@ export function App() {
       const oldSessionId = session?.session_id;
       const uploaded = await uploadStudioImage(file);
       setSession(uploaded);
+      setConfig((prev) => ({
+        ...prev,
+        crop: { ...prev.crop, manual_box: null },
+      }));
+      setCanvasView('result');
       if (oldSessionId) {
         fetch(`/api/studio/${oldSessionId}`, { method: 'DELETE' }).catch(() => {});
       }
@@ -154,7 +169,7 @@ export function App() {
 
   const handleConfigChange = (next: PipelineConfig) => {
     setActivePresetId(null);
-    setConfig(next);
+    setConfig(normalizeConfig(next));
   };
 
   return (
@@ -254,7 +269,7 @@ export function App() {
             activePresetId={activePresetId}
             onSelect={(p) => {
               setActivePresetId(p.id);
-              setConfig(p.config);
+              setConfig(normalizeConfig(p.config));
             }}
             onSaveNew={async (nameFa, nameEn) => {
               const created = await createPreset({
@@ -292,6 +307,7 @@ export function App() {
                         ['result', t.viewResult],
                         ['split', t.viewSplit],
                         ['original', t.viewOriginal],
+                        ['crop', t.viewCrop],
                       ] as [CanvasView, string][]
                     ).map(([v, label]) => (
                       <button
@@ -324,7 +340,7 @@ export function App() {
               )}
 
               {/* Canvas Content */}
-              <div className="relative flex flex-1 items-center justify-center overflow-hidden">
+              <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto">
                 {!session ? (
                   <label
                     onDragOver={(e) => e.preventDefault()}
@@ -358,20 +374,47 @@ export function App() {
                   </label>
                 ) : (
                   <div className="relative flex w-full items-center justify-center">
-                    {canvasView === 'split' && previewUrl ? (
+                    {canvasView === 'crop' ? (
+                      <ManualCropper
+                        imageUrl={session.original_url}
+                        initialBox={config.crop.manual_box}
+                        applyLabel={t.applyCrop}
+                        resetLabel={t.resetCrop}
+                        hintLabel={t.cropHint}
+                        onApply={(box) => {
+                          handleConfigChange({
+                            ...config,
+                            crop: { ...config.crop, manual_box: box },
+                          });
+                          setCanvasView('result');
+                        }}
+                        onReset={() => {
+                          handleConfigChange({
+                            ...config,
+                            crop: { ...config.crop, manual_box: null },
+                          });
+                          setCanvasView('result');
+                        }}
+                        onCancel={() => setCanvasView('result')}
+                      />
+                    ) : canvasView === 'split' && previewUrl ? (
                       <BeforeAfterSlider
                         beforeUrl={session.original_url}
                         afterUrl={previewUrl}
                         beforeLabel={t.before}
                         afterLabel={t.after}
+                        aspectRatio={aspectRatio}
                       />
                     ) : (
-                      <div className="relative aspect-square w-full max-w-[620px] overflow-hidden rounded-2xl border border-zinc-800 checkerboard shadow-2xl">
+                      <div
+                        style={{ aspectRatio: `${outW} / ${outH}` }}
+                        className={`relative ${canvasSizeClass} overflow-hidden rounded-2xl border border-zinc-800 checkerboard shadow-2xl`}
+                      >
                         {canvasView === 'original' ? (
                           <img
                             src={session.original_url}
                             alt={session.filename}
-                            className="h-full w-full object-contain bg-zinc-900"
+                            className="h-full w-full bg-zinc-900 object-contain"
                           />
                         ) : previewUrl ? (
                           <img
@@ -383,7 +426,7 @@ export function App() {
                       </div>
                     )}
 
-                    {rendering && (
+                    {rendering && canvasView !== 'crop' && (
                       <div className="absolute bottom-4 flex items-center gap-2 rounded-full border border-indigo-500/40 bg-zinc-950/90 px-4 py-1.5 text-xs text-indigo-300 shadow-lg backdrop-blur">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         {t.rendering}
@@ -406,8 +449,8 @@ export function App() {
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="truncate font-medium text-zinc-200">{session.filename}</span>
                     <span className="font-mono">
-                      {session.width}×{session.height} → {config.output.target_size}×
-                      {config.output.target_size} ({telemetry.outputFormat.toUpperCase()})
+                      {session.width}×{session.height} → {outW}×{outH} (
+                      {telemetry.outputFormat.toUpperCase()})
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5 font-mono">

@@ -8,6 +8,8 @@ from pixelforge import PipelineConfig
 
 class OutputConfigSchema(BaseModel):
     target_size: int = Field(default=1280, ge=64, le=4096)
+    target_width: int | None = Field(default=None, ge=64, le=4096)
+    target_height: int | None = Field(default=None, ge=64, le=4096)
     margin_ratio: float = Field(default=0.10, ge=0.0, lt=0.45)
     remove_background: bool = True
     transparent_bg: bool = False
@@ -16,6 +18,12 @@ class OutputConfigSchema(BaseModel):
     webp_quality: int = Field(default=90, ge=1, le=100)
     webp_lossless: bool = False
     jpeg_quality: int = Field(default=95, ge=1, le=100)
+
+
+class CropConfigSchema(BaseModel):
+    fit_mode: Literal["contain", "cover"] = "contain"
+    zoom: float = Field(default=1.0, ge=0.5, le=2.5)
+    manual_box: tuple[float, float, float, float] | None = None
 
 
 class EdgeConfigSchema(BaseModel):
@@ -55,6 +63,7 @@ class ModelConfigSchema(BaseModel):
 
 class PipelineConfigSchema(BaseModel):
     output: OutputConfigSchema = Field(default_factory=OutputConfigSchema)
+    crop: CropConfigSchema = Field(default_factory=CropConfigSchema)
     edge: EdgeConfigSchema = Field(default_factory=EdgeConfigSchema)
     shadow: ShadowConfigSchema = Field(default_factory=ShadowConfigSchema)
     watermark: WatermarkConfigSchema = Field(default_factory=WatermarkConfigSchema)

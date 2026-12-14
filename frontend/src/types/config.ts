@@ -1,5 +1,7 @@
 export type RGBColor = [number, number, number];
 export type OutputFormat = 'webp' | 'jpg' | 'jpeg' | 'png';
+export type FitMode = 'contain' | 'cover';
+export type NormalizedBox = [number, number, number, number];
 export type ShadowStyle = 'auto' | 'ground' | 'drop';
 export type ShadowPosition = 'auto' | 'bottom' | 'bottom-right' | 'bottom-left' | 'behind';
 export type WatermarkMode = 'corner' | 'fullscreen' | 'tiled';
@@ -8,6 +10,8 @@ export type WatermarkCorner = 'bottom-right' | 'bottom-left' | 'top-right' | 'to
 export interface PipelineConfig {
   output: {
     target_size: number;
+    target_width: number;
+    target_height: number;
     margin_ratio: number;
     remove_background: boolean;
     transparent_bg: boolean;
@@ -16,6 +20,11 @@ export interface PipelineConfig {
     webp_quality: number;
     webp_lossless: boolean;
     jpeg_quality: number;
+  };
+  crop: {
+    fit_mode: FitMode;
+    zoom: number;
+    manual_box: NormalizedBox | null;
   };
   edge: {
     offset: number;
@@ -106,6 +115,8 @@ export interface BatchJobStatus {
 export const DEFAULT_CONFIG: PipelineConfig = {
   output: {
     target_size: 1280,
+    target_width: 1280,
+    target_height: 1280,
     margin_ratio: 0.1,
     remove_background: true,
     transparent_bg: false,
@@ -114,6 +125,11 @@ export const DEFAULT_CONFIG: PipelineConfig = {
     webp_quality: 90,
     webp_lossless: false,
     jpeg_quality: 95,
+  },
+  crop: {
+    fit_mode: 'contain',
+    zoom: 1.0,
+    manual_box: null,
   },
   edge: {
     offset: -2,
@@ -142,11 +158,31 @@ export const DEFAULT_CONFIG: PipelineConfig = {
     tile_angle: 25,
   },
   model: {
-    name: 'u2net',
+    name: 'silueta',
     use_alpha_matting: false,
     alpha_matting_erode_size: 10,
   },
 };
+
+export function normalizeConfig(raw: PipelineConfig): PipelineConfig {
+  const fallbackSize = raw.output.target_size || 1280;
+  const w = raw.output.target_width || fallbackSize;
+  const h = raw.output.target_height || fallbackSize;
+  return {
+    ...raw,
+    output: {
+      ...raw.output,
+      target_width: w,
+      target_height: h,
+      target_size: Math.max(w, h),
+    },
+    crop: {
+      fit_mode: raw.crop?.fit_mode ?? 'contain',
+      zoom: raw.crop?.zoom ?? 1.0,
+      manual_box: raw.crop?.manual_box ?? null,
+    },
+  };
+}
 
 export function rgbToHex([r, g, b]: RGBColor): string {
   return (

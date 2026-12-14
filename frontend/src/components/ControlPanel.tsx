@@ -4,6 +4,7 @@ import type { Lang, TranslationDict } from '../i18n/translations';
 import {
   hexToRgb,
   rgbToHex,
+  type FitMode,
   type ModelInfo,
   type OutputFormat,
   type PipelineConfig,
@@ -29,6 +30,17 @@ const BG_SWATCHES: RGBColor[] = [
   [244, 244, 245],
   [250, 245, 238],
   [24, 24, 27],
+];
+
+const SIZE_PRESETS = [
+  { label: '800', w: 800, h: 800 },
+  { label: '1024', w: 1024, h: 1024 },
+  { label: '1280', w: 1280, h: 1280 },
+  { label: '2048', w: 2048, h: 2048 },
+  { label: '4:5', w: 1080, h: 1350 },
+  { label: '9:16', w: 1080, h: 1920 },
+  { label: '16:9', w: 1920, h: 1080 },
+  { label: '4:3', w: 1200, h: 900 },
 ];
 
 const Toggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label: string }> = ({
@@ -101,6 +113,9 @@ export const ControlPanel: React.FC<Props> = ({ lang, t, config, models, onChang
     e.target.value = '';
   };
 
+  const curW = config.output.target_width || config.output.target_size;
+  const curH = config.output.target_height || config.output.target_size;
+
   const tabs: { key: SectionKey; label: string; icon: React.ReactNode }[] = [
     { key: 'output', label: t.secOutput, icon: <Frame className="h-4 w-4" /> },
     { key: 'model', label: t.secModel, icon: <Cpu className="h-4 w-4" /> },
@@ -109,22 +124,22 @@ export const ControlPanel: React.FC<Props> = ({ lang, t, config, models, onChang
   ];
 
   return (
-    <aside className="flex h-full flex-col rounded-2xl border border-zinc-800/80 bg-zinc-900/60 overflow-hidden">
+    <aside className="flex h-full flex-col overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900/60">
       {/* Section Tabs */}
-      <div className="grid grid-cols-4 border-b border-zinc-800 bg-zinc-950/60 p-1.5 gap-1">
+      <div className="grid grid-cols-4 gap-1 border-b border-zinc-800 bg-zinc-950/60 p-1.5">
         {tabs.map((tab) => (
           <button
             key={tab.key}
             onClick={() => setSection(tab.key)}
             title={tab.label}
-            className={`flex flex-col items-center justify-center gap-1 rounded-xl py-2 text-[10px] font-medium transition ${
+            className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[10px] font-medium transition ${
               section === tab.key
-                ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/40'
-                : 'text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-200 border border-transparent'
+                ? 'border-indigo-500/40 bg-indigo-600/20 text-indigo-300'
+                : 'border-transparent text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-200'
             }`}
           >
             {tab.icon}
-            <span className="truncate max-w-full px-1">{tab.label.split(' ')[0]}</span>
+            <span className="max-w-full truncate px-1">{tab.label.split(' ')[0]}</span>
           </button>
         ))}
       </div>
@@ -135,25 +150,87 @@ export const ControlPanel: React.FC<Props> = ({ lang, t, config, models, onChang
           <>
             <h3 className="text-xs font-semibold text-zinc-200">{t.secOutput}</h3>
 
-            <div className="space-y-1.5">
+            {/* Dimensions (Presets + Custom Width x Height) */}
+            <div className="space-y-2">
               <label className="text-xs text-zinc-400">{t.targetSize}</label>
+
               <div className="grid grid-cols-4 gap-1.5">
-                {[800, 1024, 1280, 2048].map((sz) => (
-                  <button
-                    key={sz}
-                    onClick={() => patch('output', { target_size: sz })}
-                    className={`rounded-lg py-1.5 font-mono text-xs transition ${
-                      config.output.target_size === sz
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-                    }`}
-                  >
-                    {sz}
-                  </button>
-                ))}
+                {SIZE_PRESETS.map((preset) => {
+                  const active = curW === preset.w && curH === preset.h;
+                  return (
+                    <button
+                      key={preset.label}
+                      onClick={() =>
+                        patch('output', {
+                          target_width: preset.w,
+                          target_height: preset.h,
+                          target_size: Math.max(preset.w, preset.h),
+                        })
+                      }
+                      title={`${preset.w}×${preset.h}`}
+                      className={`rounded-lg py-1.5 font-mono text-[11px] transition ${
+                        active
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-1.5 pt-1">
+                <div className="space-y-1">
+                  <span className="text-[10px] text-zinc-400">{t.widthPx}</span>
+                  <input
+                    type="number"
+                    min={64}
+                    max={4096}
+                    step={10}
+                    value={curW}
+                    onChange={(e) => {
+                      const w = Math.max(64, Math.min(4096, Number(e.target.value) || 64));
+                      patch('output', { target_width: w, target_size: Math.max(w, curH) });
+                    }}
+                    className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 outline-none focus:border-indigo-500"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  title={t.swapDimensions}
+                  onClick={() =>
+                    patch('output', {
+                      target_width: curH,
+                      target_height: curW,
+                      target_size: Math.max(curW, curH),
+                    })
+                  }
+                  className="mb-0.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-300 transition hover:border-indigo-500 hover:text-indigo-300"
+                >
+                  ⇄
+                </button>
+
+                <div className="space-y-1">
+                  <span className="text-[10px] text-zinc-400">{t.heightPx}</span>
+                  <input
+                    type="number"
+                    min={64}
+                    max={4096}
+                    step={10}
+                    value={curH}
+                    onChange={(e) => {
+                      const h = Math.max(64, Math.min(4096, Number(e.target.value) || 64));
+                      patch('output', { target_height: h, target_size: Math.max(curW, h) });
+                    }}
+                    className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 outline-none focus:border-indigo-500"
+                  />
+                </div>
               </div>
             </div>
 
+            {/* Margin Ratio */}
             <Slider
               label={t.marginRatio}
               value={config.output.margin_ratio}
@@ -164,6 +241,55 @@ export const ControlPanel: React.FC<Props> = ({ lang, t, config, models, onChang
               onChange={(v) => patch('output', { margin_ratio: v })}
             />
 
+            {/* Smart Crop (Contain / Cover) + Zoom + Manual Crop Indicator */}
+            <div className="space-y-2.5 border-t border-zinc-800 pt-3">
+              <label className="text-xs text-zinc-400">{t.fitMode}</label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    ['contain', t.fitContain],
+                    ['cover', t.fitCover],
+                  ] as [FitMode, string][]
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    onClick={() => patch('crop', { fit_mode: m })}
+                    className={`rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
+                      config.crop.fit_mode === m
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <Slider
+                label={t.zoom}
+                value={config.crop.zoom}
+                min={0.5}
+                max={2.5}
+                step={0.05}
+                display={`${config.crop.zoom.toFixed(2)}×`}
+                onChange={(v) => patch('crop', { zoom: v })}
+              />
+
+              {config.crop.manual_box && (
+                <div className="flex items-center justify-between rounded-lg bg-indigo-500/15 px-2.5 py-1.5 text-[11px] text-indigo-300">
+                  <span>{t.manualCropActive}</span>
+                  <button
+                    onClick={() => patch('crop', { manual_box: null })}
+                    title={t.resetCrop}
+                    className="rounded p-0.5 hover:bg-indigo-500/25"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Background Controls */}
             <div className="space-y-2 border-t border-zinc-800 pt-3">
               <Toggle
                 label={t.removeBg}
@@ -201,6 +327,7 @@ export const ControlPanel: React.FC<Props> = ({ lang, t, config, models, onChang
               </div>
             )}
 
+            {/* Format & Quality */}
             <div className="space-y-2 border-t border-zinc-800 pt-3">
               <label className="text-xs text-zinc-400">{t.outputFormat}</label>
               <div className="grid grid-cols-3 gap-1.5">
@@ -407,28 +534,33 @@ export const ControlPanel: React.FC<Props> = ({ lang, t, config, models, onChang
             {config.watermark.enabled && (
               <div className="space-y-3.5 border-t border-zinc-800 pt-3">
                 {/* Custom SVG Upload */}
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-700 bg-zinc-950/60 py-2.5 text-xs text-zinc-300 transition hover:border-indigo-500 hover:text-indigo-300">
                     <Upload className="h-3.5 w-3.5" />
                     {t.uploadSvg}
-                    <input type="file" accept=".svg,image/svg+xml" onChange={handleSvgFile} className="hidden" />
+                    <input
+                      type="file"
+                      accept=".svg,image/svg+xml"
+                      onChange={handleSvgFile}
+                      className="hidden"
+                    />
                   </label>
-                {config.watermark.svg_content ? (
-                <div className="flex items-center justify-between rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">
-                    <span>{t.customSvgActive}</span>
-                    <button
-                    onClick={() => patch('watermark', { svg_content: null })}
-                    title={t.clearSvg}
-                    className="rounded p-0.5 hover:bg-emerald-500/20"
-                    >
-                    <X className="h-3.5 w-3.5" />
-                    </button>
-                </div>
-                ) : (
-                <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200">
-                    {t.noSvgHint}
-                </p>
-                )}
+                  {config.watermark.svg_content ? (
+                    <div className="flex items-center justify-between rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">
+                      <span>{t.customSvgActive}</span>
+                      <button
+                        onClick={() => patch('watermark', { svg_content: null })}
+                        title={t.clearSvg}
+                        className="rounded p-0.5 hover:bg-emerald-500/20"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200">
+                      {t.noSvgHint}
+                    </p>
+                  )}
                 </div>
 
                 {/* Mode */}

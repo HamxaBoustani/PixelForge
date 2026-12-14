@@ -7,6 +7,7 @@ from typing import Any
 from PIL import Image
 
 from .config import ModelConfig, PipelineConfig
+from .crop import apply_manual_crop
 from .framing import compose_with_original_bg, compose_with_removed_bg
 from .io_utils import encode_image, load_image_from_bytes, load_image_from_path, save_image
 from .segmentation import ModelSessionManager, extract_mask
@@ -65,29 +66,32 @@ class ImageProcessor:
         t_start = time.perf_counter()
         timings: dict[str, float] = {}
 
-        # ۱. استخراج ماسک سوژه (یا استفاده از ماسک کش‌شده برای پیش‌نمایش سریع)
+        # ۰. اعمال کراپ دستی قبل از هوش مصنوعی (در صورت انتخاب محدوده)
+        work_img, _ = apply_manual_crop(img, config.crop.manual_box)
+
+        # ۱. استخراج ماسک سوژه (یا استفاده از ماسک کش‌شده در صورت تطابق ابعاد)
         t0 = time.perf_counter()
-        used_cached_mask = precomputed_mask is not None
-        if precomputed_mask is not None:
+        used_cached_mask = precomputed_mask is not None and precomputed_mask.size == work_img.size
+        if used_cached_mask and precomputed_mask is not None:
             raw_mask = precomputed_mask
         else:
-            raw_mask = self.extract_mask(img, config.model)
+            raw_mask = self.extract_mask(work_img, config.model)
         timings["segmentation"] = round((time.perf_counter() - t0) * 1000, 2)
 
-        # ۲. کادربندی، اصلاح لبه و سایه هوشمند
+        # ۲. کادربندی، اصلاح لبه، کراپ هوشمند و سایه
         t0 = time.perf_counter()
         if config.output.remove_background:
-            result_img, info = compose_with_removed_bg(img, raw_mask, config)
+            result_img, info = compose_with_removed_bg(work_img, raw_mask, config)
         else:
-            result_img, info = compose_with_original_bg(img, raw_mask, config)
+            result_img, info = compose_with_original_bg(work_img, raw_mask, config)
         timings["compose"] = round((time.perf_counter() - t0) * 1000, 2)
 
-        # ۳. اعمال واترمارک برداری SVG
+        # ۳. اعمال واترمارک برداری SVG (در صورت فعال بودن و وجود SVG)
         t0 = time.perf_counter()
         if config.watermark.enabled:
             result_img = self.watermark_renderer.apply(
                 result_img,
-                target_size=config.output.target_size,
+                canvas_size=config.output.canvas_size,
                 config=config.watermark,
             )
         timings["watermark"] = round((time.perf_counter() - t0) * 1000, 2)
