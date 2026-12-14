@@ -10,6 +10,7 @@ interface Props {
   applyLabel: string;
   resetLabel: string;
   hintLabel: string;
+  maxImageHeight?: number;
   onApply: (box: NormalizedBox) => void;
   onReset: () => void;
   onCancel?: () => void;
@@ -23,6 +24,7 @@ export const ManualCropper: React.FC<Props> = ({
   applyLabel,
   resetLabel,
   hintLabel,
+  maxImageHeight,
   onApply,
   onReset,
   onCancel,
@@ -46,7 +48,7 @@ export const ManualCropper: React.FC<Props> = ({
     ]);
   }, [box, onApply]);
 
-  // پشتیبانی کامل از کلید Enter (اعمال برش) و Escape (خروج)
+  // پشتیبانی از Enter (اعمال برش) و Escape (خروج)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target;
@@ -139,7 +141,7 @@ export const ManualCropper: React.FC<Props> = ({
   const pctH = Math.round((y2 - y1) * 100);
 
   return (
-    <div className="flex w-full flex-col items-center gap-3">
+    <div className="flex flex-col items-center gap-3">
       {/* نوار دکمه‌ها همیشه در بالا و قابل کلیک */}
       <div className="flex flex-wrap items-center justify-center gap-2">
         <button
@@ -176,13 +178,14 @@ export const ManualCropper: React.FC<Props> = ({
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
-        className="relative inline-block select-none overflow-hidden rounded-2xl border border-zinc-700 bg-zinc-900 shadow-2xl cursor-crosshair"
+        className="relative inline-block shrink-0 select-none overflow-hidden rounded-2xl border border-zinc-700 bg-zinc-900 shadow-2xl cursor-crosshair"
       >
         <img
           src={imageUrl}
           alt="Crop source"
           draggable={false}
-          className="pointer-events-none block max-h-[calc(100vh-310px)] min-h-[220px] max-w-full w-auto h-auto"
+          style={maxImageHeight ? { maxHeight: `${maxImageHeight}px` } : undefined}
+          className="pointer-events-none block min-h-[160px] w-auto h-auto"
         />
 
         {/* Selection Box + Dimmed Backdrop */}

@@ -5,7 +5,8 @@ interface Props {
   afterUrl: string;
   beforeLabel: string;
   afterLabel: string;
-  aspectRatio?: number;
+  width: number;
+  height: number;
 }
 
 export const BeforeAfterSlider: React.FC<Props> = ({
@@ -13,7 +14,8 @@ export const BeforeAfterSlider: React.FC<Props> = ({
   afterUrl,
   beforeLabel,
   afterLabel,
-  aspectRatio = 1,
+  width,
+  height,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(50);
@@ -26,17 +28,12 @@ export const BeforeAfterSlider: React.FC<Props> = ({
     setPos(Math.max(0, Math.min(100, pct)));
   };
 
-  const sizeClass =
-    aspectRatio >= 1
-      ? 'w-full max-w-[640px]'
-      : 'h-[540px] max-h-[65vh] w-auto max-w-full';
-
   return (
     <div
       ref={containerRef}
       dir="ltr"
-      style={{ aspectRatio: String(aspectRatio) }}
-      className={`relative ${sizeClass} select-none overflow-hidden rounded-2xl border border-zinc-800 checkerboard shadow-2xl cursor-ew-resize`}
+      style={{ width: `${width}px`, height: `${height}px` }}
+      className="relative shrink-0 select-none overflow-hidden rounded-2xl border border-zinc-800 checkerboard shadow-2xl cursor-ew-resize"
       onPointerDown={(e) => {
         setDragging(true);
         e.currentTarget.setPointerCapture(e.pointerId);

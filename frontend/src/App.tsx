@@ -5,9 +5,12 @@ import {
   Image as ImageIcon,
   Languages,
   Loader2,
+  Maximize2,
   Sparkles,
   UploadCloud,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   createPreset,
@@ -38,10 +41,16 @@ import {
 type AppMode = 'studio' | 'batch';
 type CanvasView = 'result' | 'split' | 'original' | 'crop';
 
+const MIN_VIEW_ZOOM = 0.4;
+const MAX_VIEW_ZOOM = 3.0;
+const ZOOM_STEP = 0.2;
+
 export function App() {
   const [lang, setLang] = useState<Lang>('fa');
   const [mode, setMode] = useState<AppMode>('studio');
   const [canvasView, setCanvasView] = useState<CanvasView>('result');
+  const [viewZoom, setViewZoom] = useState<number>(1);
+  const [stageSize, setStageSize] = useState({ w: 640, h: 480 });
 
   const [online, setOnline] = useState(false);
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -59,15 +68,53 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
 
   const previewUrlRef = useRef<string | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const t = translations[lang];
 
   const outW = config.output.target_width || config.output.target_size;
   const outH = config.output.target_height || config.output.target_size;
-  const aspectRatio = outW / outH;
-  const canvasSizeClass =
-    aspectRatio >= 1
-      ? 'w-full max-w-[640px]'
-      : 'h-[540px] max-h-[65vh] w-auto max-w-full';
+
+  // محاسبه ابعاد دقیق Auto-Fit متناسب با اندازه واقعی مانیتور + اعمال View Zoom
+  const availW = Math.max(180, stageSize.w - 32);
+  const availH = Math.max(180, stageSize.h - 32);
+  const fitScale = Math.min(availW / outW, availH / outH);
+  const displayW = Math.max(120, Math.round(outW * fitScale * viewZoom));
+  const displayH = Math.max(120, Math.round(outH * fitScale * viewZoom));
+  const cropMaxH = Math.max(160, Math.round(Math.max(200, stageSize.h - 115) * viewZoom));
+
+  const clampZoom = (val: number) =>
+    Math.round(Math.max(MIN_VIEW_ZOOM, Math.min(MAX_VIEW_ZOOM, val)) * 100) / 100;
+
+  // پایش اندازه واقعی ناحیه بوم برای برازش خودکار در مانیتورهای کوچک و بزرگ
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+
+    const updateSize = () => {
+      setStageSize({ w: el.clientWidth, h: el.clientHeight });
+    };
+    updateSize();
+
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [mode, session]);
+
+  // پشتیبانی از Ctrl + Scroll ماوس برای زوم‌این و زوم‌اوت سریع روی بوم
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.15 : -0.15;
+      setViewZoom((prev) => clampZoom(prev + delta));
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [mode, session]);
 
   // همگام‌سازی جهت RTL/LTR روی سند HTML
   useEffect(() => {
@@ -145,6 +192,7 @@ export function App() {
         crop: { ...prev.crop, manual_box: null },
       }));
       setCanvasView('result');
+      setViewZoom(1);
       if (oldSessionId) {
         fetch(`/api/studio/${oldSessionId}`, { method: 'DELETE' }).catch(() => {});
       }
@@ -301,6 +349,7 @@ export function App() {
               {/* Top Canvas Toolbar */}
               {session && (
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  {/* View Mode Switcher */}
                   <div className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
                     {(
                       [
@@ -324,114 +373,166 @@ export function App() {
                     ))}
                   </div>
 
-                  <label className="cursor-pointer rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300 transition hover:border-indigo-500 hover:text-indigo-300">
-                    {t.changeImage}
-                    <input
-                      type="file"
-                      accept="image/*,.heic,.heif,.hif,.avif"
-                      onChange={(e) => {
-                        handleUpload(e.target.files?.[0]);
-                        e.target.value = '';
-                      }}
-                      className="hidden"
-                    />
-                  </label>
+                  {/* Viewport Zoom Controls + Replace Image */}
+                  <div className="flex items-center gap-2">
+                    <div
+                      dir="ltr"
+                      className="flex items-center gap-0.5 rounded-xl border border-zinc-800 bg-zinc-950 p-1"
+                    >
+                      <button
+                        type="button"
+                        title={t.zoomOut}
+                        disabled={viewZoom <= MIN_VIEW_ZOOM}
+                        onClick={() => setViewZoom((z) => clampZoom(z - ZOOM_STEP))}
+                        className="rounded-lg p-1.5 text-zinc-300 transition hover:bg-zinc-800 hover:text-white disabled:opacity-35"
+                      >
+                        <ZoomOut className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        title={t.zoomFit}
+                        onClick={() => setViewZoom(1)}
+                        className="min-w-[52px] rounded-lg px-2 py-1 font-mono text-[11px] text-zinc-200 transition hover:bg-zinc-800"
+                      >
+                        {Math.round(viewZoom * 100)}%
+                      </button>
+                      <button
+                        type="button"
+                        title={t.zoomIn}
+                        disabled={viewZoom >= MAX_VIEW_ZOOM}
+                        onClick={() => setViewZoom((z) => clampZoom(z + ZOOM_STEP))}
+                        className="rounded-lg p-1.5 text-zinc-300 transition hover:bg-zinc-800 hover:text-white disabled:opacity-35"
+                      >
+                        <ZoomIn className="h-3.5 w-3.5" />
+                      </button>
+                      {viewZoom !== 1 && (
+                        <button
+                          type="button"
+                          title={t.zoomFit}
+                          onClick={() => setViewZoom(1)}
+                          className="rounded-lg p-1.5 text-indigo-400 transition hover:bg-indigo-500/15"
+                        >
+                          <Maximize2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <label className="cursor-pointer rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300 transition hover:border-indigo-500 hover:text-indigo-300">
+                      {t.changeImage}
+                      <input
+                        type="file"
+                        accept="image/*,.heic,.heif,.hif,.avif"
+                        onChange={(e) => {
+                          handleUpload(e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
                 </div>
               )}
 
-              {/* Canvas Content */}
-              <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto">
-                {!session ? (
-                  <label
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      handleUpload(e.dataTransfer.files?.[0]);
-                    }}
-                    className="flex w-full max-w-lg cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed border-zinc-700 bg-zinc-950/60 p-12 text-center transition hover:border-indigo-500 hover:bg-indigo-500/5"
-                  >
-                    {uploading ? (
-                      <Loader2 className="h-12 w-12 animate-spin text-indigo-400" />
-                    ) : (
-                      <UploadCloud className="h-12 w-12 text-indigo-400" />
-                    )}
-                    <h2 className="mt-4 text-base font-semibold text-zinc-100">
-                      {t.uploadTitle}
-                    </h2>
-                    <p className="mt-1.5 text-xs text-zinc-400">{t.uploadSubtitle}</p>
-                    <span className="mt-5 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white shadow-lg shadow-indigo-600/20">
-                      {t.selectFile}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*,.heic,.heif,.hif,.avif"
-                      onChange={(e) => {
-                        handleUpload(e.target.files?.[0]);
-                        e.target.value = '';
+              {/* Canvas Content (Scrollable + Safe m-auto Centering) */}
+              <div className="relative flex min-h-0 flex-1 overflow-hidden">
+                <div
+                  ref={stageRef}
+                  className="flex h-full w-full overflow-auto p-3"
+                >
+                  {!session ? (
+                    <label
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        handleUpload(e.dataTransfer.files?.[0]);
                       }}
-                      className="hidden"
-                    />
-                  </label>
-                ) : (
-                  <div className="relative flex w-full items-center justify-center">
-                    {canvasView === 'crop' ? (
-                      <ManualCropper
-                        imageUrl={session.original_url}
-                        initialBox={config.crop.manual_box}
-                        applyLabel={t.applyCrop}
-                        resetLabel={t.resetCrop}
-                        hintLabel={t.cropHint}
-                        onApply={(box) => {
-                          handleConfigChange({
-                            ...config,
-                            crop: { ...config.crop, manual_box: box },
-                          });
-                          setCanvasView('result');
+                      className="m-auto flex w-full max-w-lg cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed border-zinc-700 bg-zinc-950/60 p-12 text-center transition hover:border-indigo-500 hover:bg-indigo-500/5"
+                    >
+                      {uploading ? (
+                        <Loader2 className="h-12 w-12 animate-spin text-indigo-400" />
+                      ) : (
+                        <UploadCloud className="h-12 w-12 text-indigo-400" />
+                      )}
+                      <h2 className="mt-4 text-base font-semibold text-zinc-100">
+                        {t.uploadTitle}
+                      </h2>
+                      <p className="mt-1.5 text-xs text-zinc-400">{t.uploadSubtitle}</p>
+                      <span className="mt-5 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white shadow-lg shadow-indigo-600/20">
+                        {t.selectFile}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*,.heic,.heif,.hif,.avif"
+                        onChange={(e) => {
+                          handleUpload(e.target.files?.[0]);
+                          e.target.value = '';
                         }}
-                        onReset={() => {
-                          handleConfigChange({
-                            ...config,
-                            crop: { ...config.crop, manual_box: null },
-                          });
-                          setCanvasView('result');
-                        }}
-                        onCancel={() => setCanvasView('result')}
+                        className="hidden"
                       />
-                    ) : canvasView === 'split' && previewUrl ? (
-                      <BeforeAfterSlider
-                        beforeUrl={session.original_url}
-                        afterUrl={previewUrl}
-                        beforeLabel={t.before}
-                        afterLabel={t.after}
-                        aspectRatio={aspectRatio}
-                      />
-                    ) : (
-                      <div
-                        style={{ aspectRatio: `${outW} / ${outH}` }}
-                        className={`relative ${canvasSizeClass} overflow-hidden rounded-2xl border border-zinc-800 checkerboard shadow-2xl`}
-                      >
-                        {canvasView === 'original' ? (
-                          <img
-                            src={session.original_url}
-                            alt={session.filename}
-                            className="h-full w-full bg-zinc-900 object-contain"
-                          />
-                        ) : previewUrl ? (
-                          <img
-                            src={previewUrl}
-                            alt="Processed Preview"
-                            className="h-full w-full object-contain"
-                          />
-                        ) : null}
-                      </div>
-                    )}
+                    </label>
+                  ) : (
+                    <div className="m-auto flex items-center justify-center">
+                      {canvasView === 'crop' ? (
+                        <ManualCropper
+                          imageUrl={session.original_url}
+                          initialBox={config.crop.manual_box}
+                          applyLabel={t.applyCrop}
+                          resetLabel={t.resetCrop}
+                          hintLabel={t.cropHint}
+                          maxImageHeight={cropMaxH}
+                          onApply={(box) => {
+                            handleConfigChange({
+                              ...config,
+                              crop: { ...config.crop, manual_box: box },
+                            });
+                            setCanvasView('result');
+                          }}
+                          onReset={() => {
+                            handleConfigChange({
+                              ...config,
+                              crop: { ...config.crop, manual_box: null },
+                            });
+                            setCanvasView('result');
+                          }}
+                          onCancel={() => setCanvasView('result')}
+                        />
+                      ) : canvasView === 'split' && previewUrl ? (
+                        <BeforeAfterSlider
+                          beforeUrl={session.original_url}
+                          afterUrl={previewUrl}
+                          beforeLabel={t.before}
+                          afterLabel={t.after}
+                          width={displayW}
+                          height={displayH}
+                        />
+                      ) : (
+                        <div
+                          style={{ width: `${displayW}px`, height: `${displayH}px` }}
+                          className="relative shrink-0 overflow-hidden rounded-2xl border border-zinc-800 checkerboard shadow-2xl"
+                        >
+                          {canvasView === 'original' ? (
+                            <img
+                              src={session.original_url}
+                              alt={session.filename}
+                              className="h-full w-full bg-zinc-900 object-contain"
+                            />
+                          ) : previewUrl ? (
+                            <img
+                              src={previewUrl}
+                              alt="Processed Preview"
+                              className="h-full w-full object-contain"
+                            />
+                          ) : null}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
 
-                    {rendering && canvasView !== 'crop' && (
-                      <div className="absolute bottom-4 flex items-center gap-2 rounded-full border border-indigo-500/40 bg-zinc-950/90 px-4 py-1.5 text-xs text-indigo-300 shadow-lg backdrop-blur">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        {t.rendering}
-                      </div>
-                    )}
+                {rendering && session && canvasView !== 'crop' && (
+                  <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-full border border-indigo-500/40 bg-zinc-950/90 px-4 py-1.5 text-xs text-indigo-300 shadow-lg backdrop-blur">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    {t.rendering}
                   </div>
                 )}
               </div>
