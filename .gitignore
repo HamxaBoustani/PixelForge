@@ -1,0 +1,33 @@
+# Python virtual environments & caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+*.spec
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+yarn-error.log*
+
+# Runtime data, user uploads, batch jobs & local outputs
+data/
+input_images/
+output_1280/
+config.json
+
+# Environment & IDE / OS files
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

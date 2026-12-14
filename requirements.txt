@@ -1,0 +1,5 @@
+pillow
+pillow-heif
+rembg[cpu]
+resvg-py
+numpy
